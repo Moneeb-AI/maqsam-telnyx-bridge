@@ -1,5 +1,6 @@
 const axios = require('axios');
 const AudioConverter = require('./audio-converter');
+const SIPBridge = require('./sip-bridge');
 
 class TelnyxBridge {
   constructor(ws, logger, config) {
@@ -10,7 +11,15 @@ class TelnyxBridge {
     this.sessionReady = false;
     this.callContext = null;
     this.audioConverter = new AudioConverter(logger);
-    this.telnyxCallControlId = null;
+
+    // Initialize SIP Bridge
+    this.sipBridge = new SIPBridge(config, logger);
+    this.sipReady = false;
+
+    // Audio buffer for accumulating chunks
+    this.audioBuffer = [];
+    this.audioBufferDuration = 0;
+    this.processingAudio = false;
 
     // Telnyx API configuration
     this.telnyxApiUrl = 'https://api.telnyx.com/v2';
@@ -67,8 +76,41 @@ class TelnyxBridge {
       direction: this.callContext.direction
     });
 
-    // Send session ready
-    this.sendSessionReady();
+    // Initialize SIP and make call to AI Assistant
+    try {
+      // Initialize SIP User Agent
+      const initialized = this.sipBridge.initialize();
+      if (!initialized) {
+        throw new Error('Failed to initialize SIP');
+      }
+
+      this.sipReady = true;
+      this.logger.info('SIP initialized successfully');
+
+      // Send session ready to Maqsam
+      this.sendSessionReady();
+
+      // Setup callback for receiving audio from AI Assistant
+      this.sipBridge.onAudioReceived((base64MulawAudio) => {
+        this.sendAudioResponse(base64MulawAudio);
+      });
+
+      // Make SIP call to trigger AI Assistant
+      const sipUri = this.config.sipUri || `sip:${this.config.sipUsername}@sip.telnyx.com`;
+      this.logger.info('Making SIP call to AI Assistant', { sipUri });
+
+      const callResult = await this.sipBridge.makeCall(sipUri, this.callContext);
+
+      if (!callResult.success) {
+        throw new Error('Failed to make SIP call: ' + callResult.error);
+      }
+
+      this.logger.info('SIP call to AI Assistant initiated successfully');
+
+    } catch (error) {
+      this.logger.error('Failed to setup SIP call', { error: error.message });
+      this.ws.close(1011, 'SIP initialization failed');
+    }
   }
 
   sendSessionReady() {
@@ -82,8 +124,8 @@ class TelnyxBridge {
   }
 
   async handleAudioInput(data) {
-    if (!this.sessionReady) {
-      this.logger.warn('Received audio before session ready');
+    if (!this.sessionReady || !this.sipReady) {
+      this.logger.warn('Received audio before session/SIP ready');
       return;
     }
 
@@ -95,37 +137,12 @@ class TelnyxBridge {
       return;
     }
 
-    this.logger.debug('Processing audio input', {
+    this.logger.debug('Received audio from Maqsam customer', {
       audioLength: base64Audio.length
     });
 
-    // TODO: Process audio with Telnyx AI
-    // For now, we'll implement a simple echo or use Telnyx AI Assistant API
-    await this.processWithTelnyxAI(base64Audio);
-  }
-
-  async processWithTelnyxAI(base64Audio) {
-    try {
-      // Note: Telnyx AI Assistants work via call control, not direct audio streaming
-      // We need to use a different approach here
-
-      // Option 1: Use Telnyx's streaming API (if available)
-      // Option 2: Convert to text using STT, process with AI, convert back to audio
-      // Option 3: Initiate a Telnyx call and bridge it
-
-      this.logger.debug('Processing audio with Telnyx AI (placeholder)');
-
-      // For now, this is a placeholder
-      // You would need to:
-      // 1. Convert mulaw audio to a format Telnyx accepts
-      // 2. Send to Telnyx AI/STT service
-      // 3. Get AI response
-      // 4. Convert response audio back to mulaw
-      // 5. Send to Maqsam
-
-    } catch (error) {
-      this.logger.error('Error processing audio with Telnyx', { error: error.message });
-    }
+    // Send audio from Maqsam customer to SIP call (AI Assistant)
+    await this.sipBridge.sendAudio(base64Audio);
   }
 
   async sendAudioResponse(base64MulawAudio) {
@@ -197,10 +214,16 @@ class TelnyxBridge {
 
   cleanup() {
     this.logger.info('Cleaning up bridge instance');
-    // Clean up any resources
-    if (this.telnyxCallControlId) {
-      // Optionally hang up Telnyx call if active
+
+    // Cleanup SIP bridge
+    if (this.sipBridge) {
+      this.sipBridge.cleanup();
     }
+
+    // Clear audio buffers
+    this.audioBuffer = [];
+    this.audioBufferDuration = 0;
+    this.processingAudio = false;
   }
 }
 

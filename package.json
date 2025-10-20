@@ -7,13 +7,21 @@
     "start": "node server.js",
     "dev": "nodemon server.js"
   },
-  "keywords": ["websocket", "telnyx", "maqsam", "ai", "voice"],
+  "keywords": [
+    "websocket",
+    "telnyx",
+    "maqsam",
+    "ai",
+    "voice"
+  ],
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "ws": "^8.14.2",
+    "axios": "^1.6.0",
     "dotenv": "^16.3.1",
-    "axios": "^1.6.0"
+    "form-data": "^4.0.0",
+    "jssip": "^3.10.1",
+    "ws": "^8.14.2"
   },
   "devDependencies": {
     "nodemon": "^3.0.1"
