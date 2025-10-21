@@ -14,9 +14,63 @@ const logger = new Logger(process.env.LOG_LEVEL || 'info');
 
 // Create HTTP server
 const server = http.createServer((req, res) => {
-  res.writeHead(200, { 'Content-Type': 'text/plain' });
-  res.end('Maqsam-Telnyx Bridge Server Running\n');
+  const url = req.url;
+
+  // Health check endpoint
+  if (url === '/' || url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('Maqsam-Telnyx Bridge Server Running\n');
+    return;
+  }
+
+  // Webhook endpoint for Telnyx TeXML
+  if (url === '/webhooks' || url.startsWith('/webhooks')) {
+    handleTelnyxWebhook(req, res);
+    return;
+  }
+
+  // Default 404
+  res.writeHead(404, { 'Content-Type': 'text/plain' });
+  res.end('Not Found\n');
 });
+
+/**
+ * Handle Telnyx webhooks (for TeXML)
+ */
+function handleTelnyxWebhook(req, res) {
+  let body = '';
+
+  req.on('data', chunk => {
+    body += chunk.toString();
+  });
+
+  req.on('end', () => {
+    try {
+      const data = JSON.parse(body);
+      logger.info('Telnyx webhook received', {
+        event_type: data.data?.event_type,
+        call_control_id: data.data?.payload?.call_control_id
+      });
+
+      // Return TeXML response to answer with AI Assistant
+      // Use the AI Assistant ID from environment variables
+      const assistantId = process.env.TELNYX_ASSISTANT_ID || 'assistant-0b4798e0-08b7-4321-a8f1-2988824b53f9';
+
+      const texmlResponse = `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Assistant assistant_id="${assistantId}" />
+</Response>`;
+
+      res.writeHead(200, { 'Content-Type': 'text/xml' });
+      res.end(texmlResponse);
+
+    } catch (error) {
+      logger.error('Webhook error', { error: error.message });
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Internal Server Error');
+    }
+  });
+}
 
 // Create WebSocket server
 const wss = new WebSocket.Server({ server });
