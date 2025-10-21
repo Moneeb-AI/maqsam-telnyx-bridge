@@ -93,11 +93,18 @@ class FinalWorkingBridge {
       // Get the public URL where Telnyx can send media stream
       const streamUrl = this.config.streamUrl || `wss://${this.config.publicDomain}/media-stream`;
 
+      // Validation
+      if (!this.config.connectionId) {
+        throw new Error('TELNYX_CONNECTION_ID is missing! Please add it to Railway environment variables.');
+      }
+
       this.logger.info('Dial parameters', {
         to: sipUri,
         from: this.callContext.callee_number || '+18005550100',
         streamUrl: streamUrl,
-        connectionId: this.config.connectionId
+        connectionId: this.config.connectionId,
+        hasApiKey: !!this.config.apiKey,
+        hasAssistantId: !!this.config.assistantId
       });
 
       const response = await axios.post(
@@ -140,7 +147,10 @@ class FinalWorkingBridge {
 
     } catch (error) {
       this.logger.error('Failed to make call', {
-        error: error.response?.data || error.message
+        error: error.response?.data || error.message,
+        status: error.response?.status,
+        statusText: error.response?.statusText,
+        fullError: JSON.stringify(error.response?.data || error.message)
       });
       throw error;
     }
