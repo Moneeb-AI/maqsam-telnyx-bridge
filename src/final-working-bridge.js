@@ -107,12 +107,17 @@ class FinalWorkingBridge {
         hasAssistantId: !!this.config.assistantId
       });
 
+      // Call directly to AI Assistant SIP subdomain
+      const aiAssistantSipUri = `sip:assistant-${this.config.assistantId.replace('assistant-', '')}@sip.telnyx.com`;
+
+      this.logger.info('Calling AI Assistant directly', { aiAssistantSipUri });
+
       const response = await axios.post(
         `${this.apiUrl}/calls`,
         {
-          to: sipUri,
+          to: aiAssistantSipUri,
           from: this.callContext.callee_number || '+18005550100',
-          connection_id: this.config.connectionId, // Your Call Control App ID
+          connection_id: this.config.connectionId || this.config.sipUsername, // Use SIP connection
 
           // Audio streaming configuration
           stream_url: streamUrl,
